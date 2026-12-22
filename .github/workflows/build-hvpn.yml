@@ -1,0 +1,77 @@
+# H VPN - based on v2rayNG (GPL-3.0) https://github.com/2dust/v2rayNG
+name: Build H VPN
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      NDK: "30.0.16248370"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: 2dust/v2rayNG
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - name: Install NDK
+        run: sdkmanager "ndk;$NDK"
+      - name: Build tunnel library
+        run: |
+          export NDK_HOME="$ANDROID_HOME/ndk/$NDK"
+          bash compile-hevtun.sh
+          cp -r libs V2rayNG/app/
+      - name: Download Xray library
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D V2rayNG/app/libs
+      - name: Rebrand to H VPN
+        run: |
+          cd V2rayNG/app
+          sed -i -E 's|(<string name="app_name"[^>]*>)[^<]*<|\1H VPN<|' src/main/res/values*/strings.xml
+          sed -i 's|applicationId = "com.v2ray.ang"|applicationId = "com.hvpn.app"|' build.gradle.kts
+          grep -q 'com.hvpn.app' build.gradle.kts
+          grep -q '>H VPN<' src/main/res/values/strings.xml
+          printf '\nandroid { ndkVersion = "%s" }\n' "$NDK" >> build.gradle.kts
+      - name: H VPN look
+        run: |
+          cat > ui.py <<'PY'
+          import re, glob
+          res = 'V2rayNG/app/src/main/res'
+          new = {'android:layout_gravity': 'bottom|center_horizontal',
+                 'android:layout_marginBottom': '48dp',
+                 'app:fabCustomSize': '104dp',
+                 'app:maxImageSize': '52dp'}
+          hits = 0
+          for f in glob.glob(res + '/layout*/*.xml'):
+              s = open(f, encoding='utf-8').read()
+              def big(m):
+                  t = m.group(0)
+                  for k, v in new.items():
+                      t = re.sub(r'\s+' + k + r'="[^"]*"', '', t)
+                  add = ''.join(f' {k}="{v}"' for k, v in new.items())
+                  return t[:-2] + add + ' />'
+              s, n = re.subn(r'<[\w.]*FloatingActionButton\b[^<>]*?@\+id/fab"[^<>]*?/>', big, s)
+              if n:
+                  open(f, 'w', encoding='utf-8').write(s)
+                  hits += n
+          assert hits, 'connect button not found'
+          colors = {'fab_active': '#00E5A0', 'fab_inactive': '#7C4DFF', 'accent': '#00E5FF'}
+          for f in glob.glob(res + '/values*/colors.xml'):
+              s = open(f, encoding='utf-8').read()
+              for key, c in colors.items():
+                  s = re.sub(r'(<color name="[^"]*' + key + r'[^"]*">)#[0-9A-Fa-f]+', r'\g<1>' + c, s, flags=re.I)
+              open(f, 'w', encoding='utf-8').write(s)
+          PY
+          python3 ui.py
+      - name: Build APK
+        run: |
+          cd V2rayNG
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: H-VPN-apk
+          path: V2rayNG/app/build/outputs/apk/**/*.apk
