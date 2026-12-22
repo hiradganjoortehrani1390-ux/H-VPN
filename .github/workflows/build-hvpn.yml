@@ -15,9 +15,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
       - name: Install NDK
-        run: sdkmanager "ndk;$NDK"
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK"
       - name: Build tunnel library
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/$NDK"
